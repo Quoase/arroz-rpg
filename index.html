@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arroz — RPG para dois</title>
+<style>
+:root{--bg:#14231a;--p:#1f3626;--p2:#2a4733;--t:#f7f3e3;--m:#a9bda0;--g:#e8c04a;--r:#c0392b;--ok:#6cc070;--bl:#5aa9e6}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--t);min-height:100vh;background:linear-gradient(#10261c,#14231a 40%,#0e1a12) fixed}
+h1,h2,h3{font-family:Georgia,'Times New Roman',serif;margin:.2em 0}
+h1{font-size:2.6rem;letter-spacing:.02em}
+.wrap{max-width:980px;margin:0 auto;padding:14px}
+.box{background:var(--p);border:1px solid #3b5b44;border-radius:14px;padding:14px;margin:10px 0}
+.hero{text-align:center;padding:18px 8px}
+.hero svg{display:block;margin:0 auto}
+input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #4b6d55;background:#10201a;color:var(--t);font:inherit;margin:4px 0}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--g);color:#2b2200;font-weight:700}
+button.s{background:var(--p2);color:var(--t);border:1px solid #4b6d55}
+button.d{background:var(--r);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--bl);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 150px}
+.party{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--p2);border:2px solid transparent;border-radius:12px;padding:10px}
+.card.me{border-color:#4b6d55}
+.card.turn{border-color:var(--g);box-shadow:0 0 0 3px #e8c04a33}
+.bar{height:10px;background:#0e1a12;border-radius:6px;overflow:hidden;margin:5px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--r),var(--ok))}
+small,.mut{color:var(--m)}
+.enemy{text-align:center}
+.enemy .em{font-size:4rem;line-height:1}
+.code{font:700 2.8rem Georgia,serif;letter-spacing:.3em;color:var(--g);text-align:center}
+.log{max-height:170px;overflow:auto;font-size:.92rem;color:var(--m)}
+.log div{padding:2px 0;border-bottom:1px dashed #2f4a38}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+.tabs button{flex:1}
+.item{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #2f4a38}
+.room{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #2f4a38}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--r);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9}
+.win{text-align:center;padding:20px}
+@media(max-width:560px){.party{grid-template-columns:1fr}h1{font-size:2rem}}
+@media(prefers-reduced-motion:no-preference){.hero svg{animation:bob 4s ease-in-out infinite}@keyframes bob{50%{transform:translateY(-6px)}}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="toast"></div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import {getFirestore,doc,setDoc,getDoc,onSnapshot,runTransaction,collection,query,where,limit} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+const app=initializeApp({apiKey:"AIzaSyA6b9MP4zC8pF49d1Aa-616AZZoNc9B9ds",authDomain:"arroz-f84ce.firebaseapp.com",projectId:"arroz-f84ce",storageBucket:"arroz-f84ce.firebasestorage.app",messagingSenderId:"983966747103",appId:"1:983966747103:web:feebdde5d87ebd6f67dc6a"});
+const db=getFirestore(app);
+const ref=c=>doc(db,'arroz_salas',c);
+
+/* ---------- utilidades e imagens de arroz (SVG) ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ri=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const grain=(s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 32 32" aria-hidden="true" style="vertical-align:middle"><ellipse cx="16" cy="16" rx="6" ry="13" transform="rotate(25 16 16)" fill="#fffaf0" stroke="#d8cfae" stroke-width="1.5"/><path d="M11 8l10 16" stroke="#e3d9b4" stroke-width="1.5"/></svg>`;
+const bowl=(s=110)=>`<svg width="${s}" height="${s}" viewBox="0 0 100 100" role="img" aria-label="Tigela de arroz"><path d="M16 54c0-22 15-38 34-38s34 16 34 38z" fill="#fffaf0"/><g fill="#eadfb8"><circle cx="34" cy="38" r="3"/><circle cx="50" cy="28" r="3"/><circle cx="66" cy="38" r="3"/><circle cx="44" cy="44" r="3"/><circle cx="58" cy="46" r="3"/><circle cx="26" cy="48" r="3"/><circle cx="74" cy="48" r="3"/></g><path d="M8 54h84c0 24-17 38-42 38S8 78 8 54z" fill="#c0392b"/><path d="M20 66h60" stroke="#e8c04a" stroke-width="3"/><path d="M64 8l24 36M73 6l24 36" stroke="#9a6a3a" stroke-width="3" stroke-linecap="round"/></svg>`;
+const plant=(s=60)=>`<svg width="${s}" height="${s*1.2}" viewBox="0 0 60 72" aria-hidden="true"><path d="M30 70V24M30 56c-10-3-16-12-19-22M30 46c10-3 16-12 19-22" stroke="#7fb24a" stroke-width="3" fill="none" stroke-linecap="round"/><g fill="#e8c04a"><ellipse cx="30" cy="14" rx="4" ry="9"/><ellipse cx="22" cy="20" rx="3.5" ry="8" transform="rotate(-25 22 20)"/><ellipse cx="38" cy="20" rx="3.5" ry="8" transform="rotate(25 38 20)"/></g></svg>`;
+const field=()=>`<div style="display:flex;justify-content:space-around;opacity:.85">${plant(40)+plant(52)+plant(36)+plant(48)+plant(40)}</div>`;
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)}
+
+/* ---------- dados do mundo ---------- */
+const CL={
+ samurai:{n:'Samurai de Palha',e:'⚔️',hp:44,atk:6,df:1,sk:'Corte do Grão',d:'Golpe de 1,8× de dano'},
+ monge:{n:'Monge da Casca',e:'🍵',hp:52,atk:4,df:2,sk:'Chá de Jasmim',d:'Cura quem está mais ferido'},
+ arq:{n:'Arqueiro do Arrozal',e:'🏹',hp:38,atk:5,df:1,sk:'Chuva de Grãos',d:'3 flechas de 0,7× cada'}};
+const W=[{n:'Colher de Pau',v:0,p:0},{n:'Palito Afiado',v:2,p:30},{n:'Espada de Grão',v:5,p:90},{n:'Lâmina de Oryza',v:9,p:250},{n:'Foice Dourada',v:14,p:600}];
+const AR=[{n:'Avental',v:0,p:0},{n:'Tampa de Panela',v:2,p:30},{n:'Armadura de Casca',v:4,p:90},{n:'Cota de Palha',v:7,p:250},{n:'Manto Dourado',v:11,p:600}];
+const LOOT={gr:['Grão Bruto',5],ca:['Casca Dura',14],pe:['Pérola de Arroz',45]};
+const R=[
+ {n:'Vila Várzea',l:'Última vila livre. Aqui o Grão Primordial ainda é venerado e a loja funciona.',e:[]},
+ {n:'Arrozais Alagados',l:'Água rasa onde a Ferrugem começou a brotar. Bichos famintos, nada cruel.',rec:1,e:[['Caramujo Guloso','🐌',16,5,8,6],['Sapo de Brejo','🐸',20,6,10,8],['Rato de Silo','🐀',14,7,9,7]]},
+ {n:'Colinas Terraceadas',l:'Oito terraços erguidos por Oryza. Os de cima já foram tomados.',rec:3,e:[['Gafanhoto Gigante','🦗',40,12,22,18],['Javali Enferrujado','🐗',55,14,28,22],['Corvo Faminto','🐦‍⬛',35,16,25,20]]},
+ {n:'Vale da Ferrugem',l:'Nem a água corre aqui. A praga cobre tudo de laranja e silêncio.',rec:5,e:[['Mofo Vivo','🍄',85,22,45,40],['Espectro de Palha','👻',75,26,50,45],['Golem de Ferrugem','🗿',110,24,60,55]]},
+ {n:'Templo de Oryza',l:'O Grão Primordial apagou-se aqui. O Rei Ferrugem espera no altar.',rec:8,e:[['Sentinela Corroída','🛡️',130,28,70,70]]}];
+const BOSS=['Rei Ferrugem','👑',420,40,300,500];
+const LORE=['Antes dos reinos havia o Grão Primordial, semente da deusa Oryza. Do seu brilho nasceram os Oito Terraços.',
+'Seu primeiro guardião, Ferro, foi traído pelos reis que cobiçavam a colheita. Dele nasceu a Ferrugem, praga que apodrece o grão.',
+'Hoje o Grão está apagado no Templo. Só os Colhedores, descendentes do Último Plantio, podem reacendê-lo.',
+'Vocês dois são os últimos Colhedores. Juntos: vençam o Rei Ferrugem e replantem o Grão.'];
+
+/* ---------- regras ---------- */
+const A=p=>p.atk+W[p.w].v, D=p=>p.df+AR[p.a].v;
+const np=(n,c)=>({n,c,lv:1,xp:0,hp:CL[c].hp,mhp:CL[c].hp,atk:CL[c].atk,df:CL[c].df,g:20,w:0,a:0,pot:2,sk:1,inv:{gr:0,ca:0,pe:0}});
+const K=['p1','p2'];
+function lvUp(p,L){while(p.lv<12&&p.xp>=p.lv*20){p.xp-=p.lv*20;p.lv++;p.mhp+=8;p.atk+=2;p.df+=p.lv%2;p.hp=p.mhp;L(`✨ ${p.n} subiu para o nível ${p.lv}! (vida restaurada)`)}}
+
+function act(s,w,a,x){
+ const p=s[w];if(!p||s.status!=='play'||!s.p2)return'Aguarde o segundo jogador.';
+ const L=m=>{s.log.push(m);if(s.log.length>30)s.log.shift()};
+ const alive=k=>s[k]&&s[k].hp>0, order=()=>K.filter(alive);
+ /* fora de combate */
+ if(!s.en){
+  if(a==='go'){if(!(x>=0&&x<R.length))return'Destino inválido.';s.loc=x;L(`🧭 ${p.n} leva o grupo para ${R[x].n}.`);return}
+  if(a==='hunt'||a==='boss'){
+   const b=a==='boss';if(s.loc<1||(b&&s.loc!==4))return'Aqui não há inimigos.';
+   const e=b?BOSS:R[s.loc].e[ri(0,R[s.loc].e.length-1)];
+   s.en={n:e[0],em:e[1],hp:e[2],mh:e[2],atk:e[3],xp:e[4],g:e[5],boss:b};s.rd=1;s.turn=order()[0];
+   K.forEach(k=>s[k].sk=1);L(b?`👑 ${e[0]} se ergue do altar!`:`⚠️ ${e[0]} aparece!`);return}
+  if(a==='rest'){if(s.loc!==0)return'Descansar só na Vila.';K.forEach(k=>{s[k].hp=s[k].mhp});L('🏠 O grupo descansa na Vila e recupera toda a vida.');return}
+  if(a==='buy'){if(s.loc!==0)return'A loja fica na Vila.';
+   if(x==='pot'){if(p.g<25)return'Ouro insuficiente.';p.g-=25;p.pot++;L(`🧪 ${p.n} compra uma poção.`);return}
+   const l=x[0]==='w'?W:AR,key=x[0],i=+x.slice(1);if(!l[i]||i<=p[key])return'Você já tem algo melhor.';
+   if(p.g<l[i].p)return'Ouro insuficiente.';p.g-=l[i].p;p[key]=i;L(`🛒 ${p.n} equipa ${l[i].n}.`);return}
+  if(a==='sell'){if(s.loc!==0)return'Venda só na Vila.';let t=0;for(const k in LOOT){t+=p.inv[k]*LOOT[k][1];p.inv[k]=0}
+   if(!t)return'Mochila vazia.';p.g+=t;L(`🪙 ${p.n} vende o saque por ${t} de ouro.`);return}
+  return'Ação indisponível.';
+ }
+ /* em combate */
+ if(s.turn!==w||p.hp<=0)return'Não é o seu turno.';
+ const en=s.en;
+ if(a==='atk'){const d=A(p)+ri(0,3);en.hp-=d;L(`${CL[p.c].e} ${p.n} causa ${d} de dano.`)}
+ else if(a==='sk'){if(!p.sk)return'Habilidade já usada nesta luta.';p.sk=0;
+  if(p.c==='samurai'){const d=Math.round(A(p)*1.8)+ri(0,3);en.hp-=d;L(`⚔️ Corte do Grão! ${d} de dano.`)}
+  else if(p.c==='arq'){let t=0;for(let i=0;i<3;i++)t+=Math.round(A(p)*.7)+ri(0,2);en.hp-=t;L(`🏹 Chuva de Grãos! ${t} de dano.`)}
+  else{const t=order().sort((a,b)=>s[a].hp/s[a].mhp-s[b].hp/s[b].mhp)[0],q=s[t],h=Math.min(q.mhp-q.hp,14+p.lv*4);q.hp+=h;L(`🍵 Chá de Jasmim cura ${q.n} em ${h}.`)}}
+ else if(a==='pot'){if(p.pot<1)return'Sem poções.';p.pot--;const h=Math.min(p.mhp-p.hp,30+p.lv*5);p.hp+=h;L(`🧪 ${p.n} bebe poção e recupera ${h}.`)}
+ else if(a==='flee'){if(Math.random()<.65){s.en=null;L('💨 O grupo fugiu em segurança.');return}L(`${p.n} tentou fugir e falhou!`)}
+ else return'Ação inválida.';
+ if(en.hp<=0){win(s,L);return}
+ const o=order(),i=o.indexOf(w);
+ if(i<o.length-1){s.turn=o[i+1];return}
+ /* fase do inimigo */
+ s.rd++;const al=order();
+ if(en.boss&&s.rd%3===0){L(`🌫️ ${en.n} solta o Sopro de Ferrugem!`);al.forEach(k=>{const d=Math.max(3,Math.floor(en.atk*.7)-D(s[k]));s[k].hp=Math.max(0,s[k].hp-d);L(`   ${s[k].n} sofre ${d}.`)})}
+ else{const k=al[ri(0,al.length-1)],d=Math.max(1,en.atk+ri(0,3)-D(s[k]));s[k].hp=Math.max(0,s[k].hp-d);L(`${en.em} ${en.n} golpeia ${s[k].n}: ${d} de dano.`)}
+ if(!order().length){lose(s,L);return}
+ s.turn=order()[0];
+}
+function win(s,L){
+ const e=s.en,boss=e.boss,lo=s.loc;L(`🏆 ${e.n} foi derrotado!`);
+ K.forEach(k=>{const p=s[k],up=p.hp>0;
+  if(!up){p.hp=Math.ceil(p.mhp*.3);L(`${p.n} se levanta com 30% da vida.`)}
+  p.xp+=up?e.xp:Math.ceil(e.xp/2);p.g+=e.g;
+  p.inv.gr+=ri(1,2)+Math.max(0,lo-1);if(Math.random()<.4)p.inv.ca++;if(Math.random()<.08||boss)p.inv.pe+=boss?3:1;
+  lvUp(p,L)});
+ L(`+${e.xp} XP e +${e.g} 🪙 para cada um.`);
+ s.en=null;if(boss){s.status='won';L('🌾 O Grão Primordial brilha de novo. Vitória!')}
+}
+function lose(s,L){
+ s.en=null;s.defeats=(s.defeats||0)+1;s.loc=0;
+ K.forEach(k=>{const p=s[k],l=Math.floor(p.g*.3);p.g-=l;p.hp=p.mhp});
+ L('💀 Os dois caíram. Moradores levam vocês à Vila: perdem 30% do ouro, mas mantêm nível e itens.');
+}
+
+/* ---------- sala / rede ---------- */
+let S=null,me=null,code=null,unsub=null,tab='loja',unsubList=null;
+const nm=()=>{const n=$('#nm').value.trim().slice(0,16);if(!n){toast('Digite seu nome.');return null}return n};
+const genCode=()=>Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[ri(0,22)]).join('');
+function sub(c,r){code=c;me=r;try{localStorage.setItem('arroz',JSON.stringify({c,r}))}catch(e){}
+ unsub&&unsub();unsubList&&unsubList();unsubList=null;
+ unsub=onSnapshot(ref(c),sn=>{if(!sn.exists()){leave();return}S=sn.data();draw()},e=>toast('Erro no banco: '+e.message))}
+function leave(){unsub&&unsub();unsub=null;S=null;try{localStorage.removeItem('arroz')}catch(e){}menu()}
+async function create(){const n=nm();if(!n)return;try{let c=genCode();while((await getDoc(ref(c))).exists())c=genCode();
+ await setDoc(ref(c),{code:c,status:'lobby',t:Date.now(),loc:0,turn:'p1',en:null,rd:1,defeats:0,log:['A aventura começa na Vila Várzea.'],p1:np(n,$('#cl').value),p2:null});sub(c,'p1')}catch(e){toast('Não consegui criar: '+e.message)}}
+async function join(c){const n=nm();if(!n)return;c=c.trim().toUpperCase();if(c.length!==4){toast('O código tem 4 letras.');return}
+ try{await runTransaction(db,async t=>{const sn=await t.get(ref(c));if(!sn.exists())throw new Error('Sala não encontrada.');const s=sn.data();if(s.p2)throw new Error('Sala já está cheia.');
+  s.p2=np(n,$('#cl').value);s.status='play';s.log.push(`${n} entrou. A jornada começa!`);t.set(ref(c),s)});sub(c,'p2')}catch(e){toast(e.message)}}
+async function run(a,x){try{await runTransaction(db,async t=>{const sn=await t.get(ref(code));const s=sn.data();const err=act(s,me,a,x);if(err)throw new Error(err);t.set(ref(code),s)})}catch(e){toast(e.message)}}
+
+/* ---------- telas ---------- */
+function menu(){
+ $('#app').innerHTML=`<div class="hero">${bowl()}<h1>Arroz</h1><p class="mut">RPG cooperativo para duas pessoas. Um cria a sala, o outro entra.</p></div>
+ <div class="box"><h3>Seu herói</h3><input id="nm" maxlength="16" placeholder="Seu nome" autocomplete="off">
+ <select id="cl">${Object.entries(CL).map(([k,c])=>`<option value="${k}">${c.e} ${c.n} — ${c.sk}: ${c.d}</option>`).join('')}</select></div>
+ <div class="row"><div class="box"><h3>Criar sala</h3><p class="mut">Gera um código de 4 letras para seu parceiro.</p><button id="bc">Criar sala</button></div>
+ <div class="box"><h3>Entrar com código</h3><input id="cd" maxlength="4" placeholder="ABCD" style="text-transform:uppercase"><button id="bj">Entrar</button></div></div>
+ <div class="box"><h3>Salas abertas</h3><div id="rooms" class="mut">Procurando…</div></div>
+ <div class="box"><h3>A lenda</h3>${LORE.map(l=>`<p>${l}</p>`).join('')}${field()}</div>`;
+ $('#bc').onclick=create;$('#bj').onclick=()=>join($('#cd').value);
+ unsubList&&unsubList();
+ unsubList=onSnapshot(query(collection(db,'arroz_salas'),where('status','==','lobby'),limit(12)),sn=>{
+  const r=sn.docs.map(d=>d.data()).filter(s=>Date.now()-s.t<7200000);const el=$('#rooms');if(!el)return;
+  el.innerHTML=r.length?r.map(s=>`<div class="room"><span>${CL[s.p1.c].e} <b>${esc(s.p1.n)}</b> <small>sala ${s.code}</small></span><button data-j="${s.code}">Entrar</button></div>`).join(''):'Nenhuma sala aberta. Crie a sua!'},e=>{const el=$('#rooms');if(el)el.textContent='Não foi possível listar: '+e.message});
+}
+const pcard=k=>{const p=S[k];if(!p)return`<div class="card mut">Aguardando jogador…</div>`;
+ return`<div class="card ${k===me?'me':''} ${S.en&&S.turn===k?'turn':''}"><b>${CL[p.c].e} ${esc(p.n)}</b> ${k===me?'<small>(você)</small>':''}${p.hp<=0?' 💀':''}<br><small>${CL[p.c].n} · Nv ${p.lv}</small>
+ <div class="bar"><i style="width:${Math.max(0,p.hp/p.mhp*100)}%"></i></div><small>❤ ${p.hp}/${p.mhp} · ⚔ ${A(p)} · 🛡 ${D(p)}</small><br><small>${grain(12)} XP ${p.xp}/${p.lv*20} · 🪙 ${p.g} · 🧪 ${p.pot}</small></div>`};
+
+function draw(){
+ if(!S)return;const p=S[me];
+ if(S.status==='lobby'){$('#app').innerHTML=`<div class="hero">${bowl(90)}<h2>Sala criada</h2><p class="mut">Passe este código ao seu parceiro:</p></div><div class="box"><div class="code">${S.code}</div><p class="mut" style="text-align:center">Aguardando o segundo jogador…</p><div style="text-align:center"><button class="s" data-x="leave">Cancelar sala</button></div></div>`;return}
+ const loc=R[S.loc];let main='';
+ if(S.status==='won'){main=`<div class="box win">${bowl(130)}<h2>Vitória! O Grão brilha de novo</h2><p>O Rei Ferrugem virou pó e a colheita voltou aos Oito Terraços. Vocês perderam e se levantaram ${S.defeats||0} vez(es) pelo caminho.</p><button data-x="leave">Voltar ao menu</button></div>`}
+ else if(S.en){const e=S.en,my=S.turn===me&&p.hp>0;
+  main=`<div class="box enemy"><div class="em">${e.em}</div><h3>${e.n}</h3><div class="bar"><i style="width:${Math.max(0,e.hp/e.mh*100)}%"></i></div><small>❤ ${Math.max(0,e.hp)}/${e.mh}</small>
+  <p>${my?'<b>Seu turno!</b>':`Vez de ${esc(S[S.turn].n)}…`}</p>
+  <div class="row"><button ${my?'':'disabled'} data-a="atk">Atacar</button><button class="s" ${my&&p.sk?'':'disabled'} data-a="sk">${CL[p.c].sk}</button><button class="s" ${my&&p.pot?'':'disabled'} data-a="pot">Poção (${p.pot})</button><button class="d" ${my?'':'disabled'} data-a="flee">Fugir</button></div></div>`}
+ else{main=`<div class="box"><h3>${loc.n}</h3><p>${loc.l}</p>${loc.rec?`<p><small>Nível recomendado: ${loc.rec}</small></p>`:''}
+  <div class="row">${S.loc>0?`<button data-a="hunt">Procurar inimigos</button>`:`<button data-a="rest">Descansar (grátis)</button>`}${S.loc===4?`<button class="d" data-a="boss">Desafiar o Rei Ferrugem</button>`:''}</div>
+  <p class="mut" style="margin:10px 0 4px">Viajar para:</p><div class="row">${R.map((r,i)=>`<button class="s" ${i===S.loc?'disabled':''} data-a="go" data-x="${i}">${r.n}</button>`).join('')}</div></div>
+  <div class="box"><div class="tabs">${['loja','mochila','lore'].map(t=>`<button class="${tab===t?'':'s'}" data-t="${t}">${{loja:'Loja',mochila:'Mochila',lore:'Lenda'}[t]}</button>`).join('')}</div>${tabHtml(p)}</div>`}
+ $('#app').innerHTML=`<div class="row" style="justify-content:space-between"><h2>${grain(22)} Arroz <small>sala ${S.code}</small></h2><button class="s" style="flex:0 0 auto" data-x="leave">Sair</button></div>
+ <div class="party">${pcard('p1')}${pcard('p2')}</div>${main}<div class="box log">${S.log.slice().reverse().map(l=>`<div>${esc(l)}</div>`).join('')}</div>${field()}`;
+}
+function tabHtml(p){
+ if(tab==='lore')return LORE.map(l=>`<p>${l}</p>`).join('');
+ if(tab==='mochila'){const t=Object.keys(LOOT).reduce((a,k)=>a+p.inv[k]*LOOT[k][1],0);
+  return Object.keys(LOOT).map(k=>`<div class="item"><span>${grain(14)} ${LOOT[k][0]} ×${p.inv[k]}</span><small>${LOOT[k][1]} 🪙 cada</small></div>`).join('')+`<div class="item"><span>Equipado: ${W[p.w].n} · ${AR[p.a].n}</span></div><p><button data-a="sell" ${S.loc===0&&t?'':'disabled'}>Vender tudo (${t} 🪙)</button> ${S.loc===0?'':'<small>A venda é na Vila.</small>'}</p>`}
+ if(S.loc!==0)return'<p class="mut">A loja fica na Vila Várzea. Volte para comprar e vender.</p>';
+ const row=(l,key,pre)=>l.map((it,i)=>i===0?'':`<div class="item"><span>${it.n} <small>+${it.v}</small></span><button ${i<=p[key]||p.g<it.p?'disabled':''} data-a="buy" data-x="${pre}${i}">${i<=p[key]?'Tem':it.p+' 🪙'}</button></div>`).join('');
+ return`<small>Armas</small>${row(W,'w','w')}<small>Armaduras</small>${row(AR,'a','a')}<div class="item"><span>🧪 Poção <small>cura 30 + 5 por nível</small></span><button ${p.g<25?'disabled':''} data-a="buy" data-x="pot">25 🪙</button></div>`;
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.j){join(b.dataset.j);return}
+ if(b.dataset.x==='leave'){leave();return}
+ if(b.dataset.t){tab=b.dataset.t;draw();return}
+ if(b.dataset.a){const x=b.dataset.x;run(b.dataset.a,x!==undefined&&/^\d+$/.test(x)?+x:x)}
+});
+/* retomar sala salva */
+let saved=null;try{saved=JSON.parse(localStorage.getItem('arroz'))}catch(e){}
+if(saved&&saved.c){$('#app').innerHTML='<p class="mut" style="text-align:center;margin-top:30vh">Voltando para a sala…</p>';sub(saved.c,saved.r)}else menu();
+</script>
+</body>
+</html>
